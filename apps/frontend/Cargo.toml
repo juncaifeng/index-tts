@@ -7,6 +7,8 @@ license = "LicenseRef-Bilibili-IndexTTS"
 
 [dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "184c89c61f2994857b075c73ce87784bf796112e" }
+serde_json = "1"
+rfd = "0.15"
 
 [profile.release]
 opt-level = 3
