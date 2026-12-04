@@ -1,4 +1,4 @@
-use rune::{App, AppSpec, Cx, El, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
+use rune::{tok, type_, App, AppSpec, Cx, El, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 
 mod daemon;
 use daemon::Daemon;
@@ -41,42 +41,47 @@ fn default_model_dir() -> String {
 
 fn init() -> State { State::default() }
 
-fn button(label: &str) -> El {
-    rune::el().role("button").label(label).child(rune::text(label)).focusable(true)
+fn button(label: &str, fg: rune::Color) -> El {
+    rune::el().role("button").label(label).focusable(true)
+        .pad(8.0).radius(6.0).child(rune::text(label).font(type_::BODY).color(fg))
 }
 
 fn view(s: &State, _cx: &mut Cx<State>) -> El {
     let port = s.port;
+    let theme = tok::theme(true);
 
-    let header = rune::text("IndexTTS · Daemon");
+    let header = rune::text("IndexTTS · Daemon").font(type_::TITLE).color(theme.text);
 
-    let start = button("启动 daemon").on_press(|s: &mut State| {
+    let start = button("启动 daemon", theme.text).on_press(|s: &mut State| {
         let py = s.backend_python.clone();
         let model_dir = s.model_dir.clone();
         s.daemon.start(&py, &model_dir, s.port);
     });
-    let stop = button("停止").on_press(|s: &mut State| s.daemon.stop());
-    let restart = button("重启").on_press(move |s: &mut State| {
+    let stop = button("停止", theme.text).on_press(|s: &mut State| s.daemon.stop());
+    let restart = button("重启", theme.text).on_press(move |s: &mut State| {
         let py = s.backend_python.clone();
         let model_dir = s.model_dir.clone();
         s.daemon.restart(&py, &model_dir, port);
     });
-    let refresh = button("刷新").on_press(|_s: &mut State| {});
+    let refresh = button("刷新", theme.text).on_press(|_s: &mut State| {});
 
-    let controls = rune::el().child(start).child(stop).child(restart).child(refresh);
+    let controls = rune::el().gap(8.0).child(start).child(stop).child(restart).child(refresh);
 
+    // 根容器填满窗口 + 不透明背景；文本显式着色，确保不是"黑窗口"。
     rune::col()
         .w_full().h_full()
+        .pad(16.0)
         .gap(8.0)
+        .fill(theme.bg)
         .child(header)
         .child(controls)
-        .child(rune::text(format!("状态: {}", s.daemon.status_str())))
-        .child(rune::text(format!("endpoint: {}", s.daemon.endpoint())))
-        .child(rune::text(format!("模型包: {}", s.model_dir)))
-        .child(rune::text(format!("后端 Python: {}", s.backend_python)))
-        .child(rune::text(s.note.clone()))
-        .child(rune::text("—— daemon 日志 ——"))
-        .child(rune::text(s.daemon.logs()))
+        .child(rune::text(format!("状态: {}", s.daemon.status_str())).color(theme.text))
+        .child(rune::text(format!("endpoint: {}", s.daemon.endpoint())).color(theme.text_secondary))
+        .child(rune::text(format!("模型包: {}", s.model_dir)).color(theme.text_secondary))
+        .child(rune::text(format!("后端 Python: {}", s.backend_python)).color(theme.text_secondary))
+        .child(rune::text(s.note.clone()).color(theme.text_secondary))
+        .child(rune::text("—— daemon 日志 ——").color(theme.text))
+        .child(rune::text(s.daemon.logs()).font(type_::BODY).color(theme.text_secondary))
 }
 
 fn main() {
