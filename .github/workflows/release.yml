@@ -1,0 +1,69 @@
+name: Release (three packages, GitHub-only)
+
+# CI 全部在 GitHub Actions 执行；禁止在本地运行 CI/构建。
+# 触发：推送 v* tag，或手动 workflow_dispatch。
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "release tag"
+        default: "v2.5.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Windows x64 — model + backend + frontend
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup uv (python-build-standalone + package manager)
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Setup Rust (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Build backend package (uv + python-build-standalone)
+        shell: pwsh
+        run: pwsh packaging/build-backend.ps1 -OutDir artifacts
+
+      - name: Build frontend package (Rune + daemon page + tray)
+        shell: pwsh
+        run: pwsh packaging/build-frontend.ps1 -OutDir artifacts
+
+      - name: Build model package (IndexTTS-2.5 weights)
+        shell: pwsh
+        run: pwsh packaging/build-model.ps1 -OutDir artifacts
+
+      - name: Checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem artifacts/*.zip | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)"
+          } | Set-Content artifacts/SHA256SUMS.txt
+
+      - name: Create Release and upload three packages (gh)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = if (${{ github.ref_type }} -eq 'tag') { ${{ github.ref_name }} } else { ${{ inputs.tag }} }
+          if (-not $tag) { $tag = 'v2.5.0' }
+          $files = @(Get-ChildItem artifacts/*.zip | ForEach-Object { $_.FullName })
+          $sums = Join-Path (Resolve-Path artifacts) 'SHA256SUMS.txt'
+          gh release create $tag $files $sums --title "IndexTTS $tag" --notes "三包：模型包 + 后端包(uv+python-build-standalone) + 前端包(Rune 桌面 UI + daemon 页面)。" --generate-notes
+          # 若 release 已存在则改为 upload
+          if ($LASTEXITCODE -ne 0) { gh release upload $tag $files $sums --clobber }

@@ -1,0 +1,25 @@
+[package]
+name = "indextts-frontend"
+version = "2.5.0"
+edition = "2021"
+description = "IndexTTS Rune desktop frontend (daemon management + synthesis)"
+license = "LicenseRef-Bilibili-IndexTTS"
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "f414a78" }
+
+[profile.release]
+opt-level = 3
+
+# Cargo does not inherit [patch.crates-io] from a dependency; keep this block at
+# the workspace root with the same rev as `rune`.
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "f414a78" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "f414a78" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "f414a78" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "f414a78" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "f414a78" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "f414a78" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "f414a78" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "f414a78" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "f414a78" }
