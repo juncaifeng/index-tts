@@ -180,6 +180,14 @@ fn button(label: &str, fg: Color, bg: Color) -> El {
         .child(rune::text(label).font(cjk(tok::type_::BODY)).color(fg))
 }
 
+fn is_headless() -> bool {
+    std::env::args().skip(1).any(|a| {
+        a == "--snap" || a == "--tree" || a == "--list-scenes" || a == "--list-windows"
+            || a == "--script" || a == "--trace" || a == "--strip" || a == "--video" || a == "--html"
+            || a.starts_with("--snap=")
+    })
+}
+
 fn init() -> State {
     State::default()
 }
@@ -337,10 +345,12 @@ fn main() {
     spec.min_size = Some((680.0, 520.0));
     spec.setup = Some(|s: &mut State, waker| {
         s.job.set_waker(waker);
-        // 启动即拉起后端 daemon（首次会在线安装依赖并下载模型，日志见 Daemon 页）。
-        let py = s.backend_python.clone();
-        let md = s.model_dir.clone();
-        s.daemon.start(&py, &md, s.port);
+        // 启动即拉起后端 daemon（headless 截图/CI 时不启动，避免误装依赖）。
+        if !is_headless() {
+            let py = s.backend_python.clone();
+            let md = s.model_dir.clone();
+            s.daemon.start(&py, &md, s.port);
+        }
     });
     spec.poll = Some(|s: &mut State, _t: f64, tx: &mut rune::Tx| {
         let Some(result) = s.job.take() else { return false };
