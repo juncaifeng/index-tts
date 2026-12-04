@@ -3,6 +3,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use rune::tok::{self, Family};
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 use rune::{App, AppSpec, Color, Cx, El, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 
 mod daemon;
@@ -44,10 +48,12 @@ fn exe_dir() -> std::path::PathBuf {
 }
 
 fn default_backend_python() -> String {
-    if let Ok(p) = std::env::var("INDEXTTS_BACKEND_PYTHON") { return p; }
+    if let Ok(p) = std::env::var("INDEXTTS_BACKEND_RUNNER").or_else(|_| std::env::var("INDEXTTS_BACKEND_PYTHON")) { return p; }
+    let script = exe_dir().join("backend").join("run.ps1");
+    if script.exists() { return script.to_string_lossy().into_owned(); }
     let p = exe_dir().join("backend").join("python").join("Scripts").join("python.exe");
     if p.exists() { return p.to_string_lossy().into_owned(); }
-    if cfg!(windows) { "backend\\python\\Scripts\\python.exe".into() } else { "backend/python/bin/python3".into() }
+    if cfg!(windows) { "backend\\run.ps1".into() } else { "backend/python/bin/python3".into() }
 }
 
 fn default_model_dir() -> String {
@@ -64,10 +70,11 @@ fn spawn_update() {
     // update.ps1 查询 GitHub latest release，下载最新安装器并运行。
     let script = exe_dir().join("update.ps1");
     if !script.exists() { return; }
-    let _ = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File"])
-        .arg(script)
-        .spawn();
+    let mut cmd = std::process::Command::new("powershell");
+    cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File"]).arg(script);
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let _ = cmd.spawn();
 }
 
 fn open_model_dir(dir: &str) {
@@ -126,7 +133,7 @@ fn view(s: &State, _cx: &mut Cx<State>) -> El {
         .child(rune::text(format!("状态: {}", s.daemon.status_str())).font(cjk(tok::type_::BODY)).color(t.text))
         .child(rune::text(format!("endpoint: {}", s.daemon.endpoint())).font(cjk(tok::type_::BODY)).color(t.text_secondary))
         .child(rune::text(format!("模型包: {}", s.model_dir)).font(cjk(tok::type_::BODY)).color(t.text_secondary))
-        .child(rune::text(format!("后端 Python: {}", s.backend_python)).font(cjk(tok::type_::BODY)).color(t.text_secondary))
+        .child(rune::text(format!("后端启动器: {}", s.backend_python)).font(cjk(tok::type_::BODY)).color(t.text_secondary))
         .child(rune::text(s.note.clone()).font(cjk(tok::type_::BODY)).color(t.text_secondary))
         .child(rune::text("—— daemon 日志 ——").font(cjk(tok::type_::BODY)).color(t.text))
         .child(rune::text(s.daemon.logs()).font(cjk(tok::type_::BODY)).color(t.text_secondary))

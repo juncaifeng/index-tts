@@ -25,13 +25,7 @@ foreach ($f in @("update.ps1", "README.txt", "daemon-page.png")) {
 
 # 后端服务（python-build-standalone 运行时 + relocatable venv + indextts）
 $backendDir = Join-Path $OutDir "backend"
-$appBackend = Join-Path $app "backend"
-New-Item -ItemType Directory -Force $appBackend | Out-Null
-Copy-Item -Recurse -Force (Join-Path $backendDir "python-runtime") (Join-Path $appBackend "python-runtime")
-Copy-Item -Recurse -Force (Join-Path $backendDir "python") (Join-Path $appBackend "python")
-if (Test-Path (Join-Path $backendDir "backend.json")) {
-    Copy-Item -Force (Join-Path $backendDir "backend.json") (Join-Path $appBackend "backend.json")
-}
+Copy-Item -Recurse -Force $backendDir (Join-Path $app "backend")
 
 $setup = Join-Path $OutDir "indextts-setup-windows-x64.exe"
 if (Test-Path $setup) { Remove-Item $setup -Force }

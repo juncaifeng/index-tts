@@ -2,6 +2,11 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 /// Lifecycle + status of the IndexTTS backend daemon (sidecar process).
 #[derive(Default)]
 pub struct Daemon {
@@ -42,9 +47,9 @@ impl Daemon {
         }
     }
 
-    /// Spawn `python -m indextts.daemon`. `python` points at the bundled
-    /// python-build-standalone interpreter inside the backend package.
-    pub fn start(&mut self, python: &str, model_dir: &str, port: u16) {
+    /// Start the backend service. `runner` is either `backend\\run.ps1` (bootstrap +
+    /// daemon) or a python interpreter. No console window is created.
+    pub fn start(&mut self, runner: &str, model_dir: &str, port: u16) {
         if self.is_running() {
             return;
         }
@@ -57,13 +62,21 @@ impl Daemon {
         let err_file = log_file.as_ref().and_then(|f| f.try_clone().ok());
 
         let port_str = port.to_string();
-        let mut cmd = Command::new(python);
-        cmd.args([
-            "-m", "indextts.daemon",
-            "--host", "127.0.0.1",
-            "--port", port_str.as_str(),
-            "--model-dir", model_dir,
-        ]);
+        let mut cmd = if runner.to_ascii_lowercase().ends_with(".ps1") {
+            let mut c = Command::new("powershell");
+            c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", runner]);
+            c
+        } else {
+            let mut c = Command::new(runner);
+            c.arg("-m").arg("indextts.daemon");
+            c
+        };
+        cmd.arg("--host").arg("127.0.0.1")
+            .arg("--port").arg(&port_str)
+            .arg("--model-dir").arg(model_dir)
+            .arg("--auto-download");
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW);
         cmd.stdout(match log_file { Some(f) => Stdio::from(f), None => Stdio::null() });
         cmd.stderr(match err_file { Some(f) => Stdio::from(f), None => Stdio::null() });
 

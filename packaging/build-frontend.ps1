@@ -41,7 +41,8 @@ $readme = @"
 IndexTTS frontend package
 =========================
 1) 安装器会把前端 + 后端服务装到 %LOCALAPPDATA%\Programs\IndexTTS。
-2) 首次运行会自动下载模型到 %LOCALAPPDATA%\IndexTTS\models\IndexTTS-2.5（无需手动下载）。
+2) 首次运行会自动安装依赖(含 CUDA torch)并下载模型：
+   模型 -> %LOCALAPPDATA%\IndexTTS\models\IndexTTS-2.5
 3) 运行 indextts-frontend.exe；daemon 默认监听 http://127.0.0.1:17860。
 "@
 Set-Content -Encoding UTF8 (Join-Path $frontend "README.txt") $readme

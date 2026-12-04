@@ -1,7 +1,9 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  构建「后端包」：python-build-standalone + uv + indextts + daemon。仅在 CI (GitHub Actions) 运行，禁止本地 CI。
+  构建「后端服务包」：python-build-standalone + uv + indextts 源码 + 首次启动引导。
+  **不打包 torch**（CUDA torch ~3.2GB，会超过 GitHub Release 2GiB/asset）；首次启动由 uv 安装。
+  仅在 CI (GitHub Actions) 运行，禁止本地 CI。
   产出: <OutDir>/backend/... 和 <OutDir>/indextts-backend-windows-x64.zip
 #>
 param(
@@ -11,34 +13,40 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+New-Item -ItemType Directory -Force $OutDir | Out-Null
+$OutDir = (Resolve-Path $OutDir).Path
 $backend = Join-Path $OutDir "backend"
+Remove-Item $backend -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $backend | Out-Null
 
-# 1) python-build-standalone：uv 本身就从 python-build-standalone 获取解释器
+# 1) python-build-standalone（uv 自身就从 python-build-standalone 获取解释器）
 uv python install $PythonVersion
 $basePython = (uv python find $PythonVersion).Trim()
 Write-Host "base python-build-standalone: $basePython"
-
-# 随包携带 standalone 运行时（可重定位）。先落到包内，再以它为 base 建 venv。
-$runtimeDir = Join-Path $backend "python-runtime"
 $baseRoot = Split-Path (Split-Path $basePython -Parent) -Parent
-if (Test-Path $runtimeDir) { Remove-Item $runtimeDir -Recurse -Force }
-Copy-Item -Recurse -Force $baseRoot $runtimeDir
-$runtimePython = Join-Path $runtimeDir "python.exe"
-if (-not (Test-Path $runtimePython)) { $runtimePython = Join-Path $runtimeDir "bin\python3" }
+Copy-Item -Recurse -Force $baseRoot (Join-Path $backend "python-runtime")
 
-# 2) uv 创建 relocatable venv 并安装 indextts + daemon
-$venv = Join-Path $backend "python"
-uv venv $venv --python $runtimePython --relocatable
-$venvPython = Join-Path $venv "Scripts\python.exe"
-if (-not (Test-Path $venvPython)) { $venvPython = Join-Path $venv "bin\python" }
-uv pip install --python $venvPython "$RepoRoot"
+# 2) 随包 uv（首次启动用它安装 torch/依赖；用户机器无需装 uv）
+$uvExe = (Get-Command uv).Source
+Copy-Item -Force $uvExe (Join-Path $backend "uv.exe")
 
-# 入口信息
-@{ python = "python\Scripts\python.exe"; module = "indextts.daemon"; port = 17860; runtime = "python-runtime" } |
+# 3) 后端源码（首次启动 uv pip install 这个目录）
+$src = Join-Path $backend "src"
+New-Item -ItemType Directory -Force $src | Out-Null
+Copy-Item -Recurse -Force (Join-Path $RepoRoot "indextts") (Join-Path $src "indextts")
+foreach ($f in @("pyproject.toml", "uv.lock", "README.md", "LICENSE", "LICENSE_ZH.txt", "MANIFEST.in")) {
+    $s = Join-Path $RepoRoot $f
+    if (Test-Path $s) { Copy-Item -Force $s (Join-Path $src $f) }
+}
+
+# 4) 首次启动引导 + 运行脚本
+Copy-Item -Force (Join-Path $RepoRoot "packaging\backend-bootstrap.ps1") (Join-Path $backend "bootstrap.ps1")
+Copy-Item -Force (Join-Path $RepoRoot "packaging\backend-run.ps1") (Join-Path $backend "run.ps1")
+
+@{ runner = "run.ps1"; python = "python-runtime\\python.exe"; module = "indextts.daemon"; auto_download = $true } |
     ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $backend "backend.json")
 
-# 3) 用系统 bsdtar（Windows 10+/GitHub runner 自带 tar.exe），避免 Compress-Archive 2GB 流限制。
+# 5) 用系统 bsdtar 打包（避免 Compress-Archive 2GB 流限制）
 $zip = Join-Path $OutDir "indextts-backend-windows-x64.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 tar -a -c -f $zip -C $backend .
