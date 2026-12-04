@@ -1,4 +1,4 @@
-name: Release (three packages, GitHub-only)
+name: Release (Windows installer, GitHub-only)
 
 # CI 全部在 GitHub Actions 执行；禁止在本地运行 CI/构建。
 # 触发：推送 v* tag，或手动 workflow_dispatch。
@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   release:
-    name: Windows x64 — model + backend + frontend
+    name: Windows x64 — app + backend + installer
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -35,11 +35,11 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
 
-      - name: Build backend package (uv + python-build-standalone)
+      - name: Build backend service (uv + python-build-standalone)
         shell: pwsh
         run: pwsh packaging/build-backend.ps1 -OutDir artifacts
 
-      - name: Build frontend package (Rune + daemon page + tray)
+      - name: Build frontend (Rune + headless snapshot)
         shell: pwsh
         run: pwsh packaging/build-frontend.ps1 -OutDir artifacts
 
@@ -49,34 +49,35 @@ jobs:
           name: headless-ui
           path: |
             artifacts/frontend/daemon-page.png
-            artifacts/frontend/tree.txt
             artifacts/frontend/snap.log
           if-no-files-found: warn
 
-      - name: Build model package (IndexTTS-2.5 weights)
+      - name: Install NSIS
         shell: pwsh
-        run: pwsh packaging/build-model.ps1 -OutDir artifacts
+        run: choco install nsis -y --no-progress
+
+      - name: Build installer (前端 + 后端服务)
+        shell: pwsh
+        run: pwsh packaging/build-installer.ps1 -OutDir artifacts
 
       - name: Checksums
         shell: pwsh
         run: |
-          # 覆盖 zip + 分片(.zip.NNN) + json，排除 SHA256SUMS 自身
           Get-ChildItem artifacts/* -File | Where-Object { $_.Name -ne 'SHA256SUMS.txt' } | ForEach-Object {
             $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "$h  $($_.Name)"
           } | Set-Content artifacts/SHA256SUMS.txt
 
-      - name: Create Release and upload three packages (gh)
+      - name: Create Release and upload installer (gh)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = if ('${{ github.ref_type }}' -eq 'tag') { '${{ github.ref_name }}' } else { '${{ inputs.tag }}' }
           if (-not $tag) { $tag = 'v2.5.0' }
-          $all = @(Get-ChildItem artifacts/* -File | Where-Object { $_.Name -ne 'SHA256SUMS.txt' } | ForEach-Object { $_.FullName })
+          $files = @(Get-ChildItem artifacts/* -File | Where-Object { $_.Name -ne 'SHA256SUMS.txt' } | ForEach-Object { $_.FullName })
           $sums = Join-Path (Resolve-Path artifacts) 'SHA256SUMS.txt'
-          # 模型包因 GitHub 2 GiB/asset 限制被拆分为 .zip.NNN 分片；上传全部制品。
           gh release delete $tag --yes --cleanup-tag 2>$null
-          gh release create $tag --title "IndexTTS $tag" --notes "三包：模型包(分片 .zip.NNN，见 indextts-model-2.5-package.json 重组) + 后端包(uv+python-build-standalone) + 前端包(Rune 桌面 UI + daemon 页面)。"
-          gh release upload $tag ($all + $sums) --clobber
+          gh release create $tag --title "IndexTTS $tag" --notes "Windows 安装器：含前端桌面应用与后端服务；模型首次运行自动下载到 %LOCALAPPDATA%\IndexTTS\models\IndexTTS-2.5。"
+          gh release upload $tag ($files + $sums) --clobber
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

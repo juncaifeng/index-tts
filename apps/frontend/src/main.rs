@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+// 发布版不带控制台窗口：这是桌面应用，不是终端程序。
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use rune::tok::{self, Family};
 use rune::{App, AppSpec, Color, Cx, El, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
@@ -35,14 +37,41 @@ impl Default for State {
     }
 }
 
+fn exe_dir() -> std::path::PathBuf {
+    std::env::current_exe().ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+}
+
 fn default_backend_python() -> String {
-    std::env::var("INDEXTTS_BACKEND_PYTHON").unwrap_or_else(|_| {
-        if cfg!(windows) { "backend\\python\\Scripts\\python.exe".into() } else { "backend/python/bin/python3".into() }
-    })
+    if let Ok(p) = std::env::var("INDEXTTS_BACKEND_PYTHON") { return p; }
+    let p = exe_dir().join("backend").join("python").join("Scripts").join("python.exe");
+    if p.exists() { return p.to_string_lossy().into_owned(); }
+    if cfg!(windows) { "backend\\python\\Scripts\\python.exe".into() } else { "backend/python/bin/python3".into() }
 }
 
 fn default_model_dir() -> String {
-    std::env::var("INDEXTTS_MODEL_DIR").unwrap_or_else(|_| "model".into())
+    if let Ok(p) = std::env::var("INDEXTTS_MODEL_DIR") { return p; }
+    if cfg!(windows) {
+        let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into());
+        std::path::Path::new(&base).join("IndexTTS").join("models").join("IndexTTS-2.5").to_string_lossy().into_owned()
+    } else {
+        "model".into()
+    }
+}
+
+fn spawn_update() {
+    // update.ps1 查询 GitHub latest release，下载最新安装器并运行。
+    let script = exe_dir().join("update.ps1");
+    if !script.exists() { return; }
+    let _ = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File"])
+        .arg(script)
+        .spawn();
+}
+
+fn open_model_dir(dir: &str) {
+    let _ = std::process::Command::new("explorer").arg(dir).spawn();
 }
 
 fn init() -> State { State::default() }
@@ -78,8 +107,12 @@ fn view(s: &State, _cx: &mut Cx<State>) -> El {
         s.daemon.restart(&py, &model_dir, port);
     });
     let refresh = button("刷新", t.text).on_press(|_s: &mut State| {});
+    let update = button("检查更新", t.text).on_press(|_s: &mut State| spawn_update());
+    let open_dir = button("模型目录", t.text).on_press(|s: &mut State| open_model_dir(&s.model_dir));
 
-    let controls = rune::el().gap(8.0).child(start).child(stop).child(restart).child(refresh);
+    let controls = rune::el().gap(8.0)
+        .child(start).child(stop).child(restart).child(refresh)
+        .child(update).child(open_dir);
 
     // 根容器填满窗口 + 不透明背景；文本显式着色 + CJK family，避免"黑窗口/方框"。
     rune::col()

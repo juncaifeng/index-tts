@@ -22,8 +22,71 @@ _CFG_PATH = None
 _MODEL_VERSION = "2.5"
 _USE_QWEN_EMO = True
 
+# 自动下载模型（安装后首次运行即可用，无需用户手动下载）。
+_AUTO_DOWNLOAD = True
+_DOWNLOAD_LOCK = threading.Lock()
+_DOWNLOAD = {"state": "idle", "error": None}
+MAIN_MODEL_REPO = "IndexTeam/IndexTTS-2.5"
+REQUIRED_MODEL_FILES = (
+    "config.yaml", "gpt.pth", "s2mel.pth", "wav2vec2bert_stats.pt",
+    "codec.pth", "emo_matrix", "spk_matrix",
+    "multilingual_zh_ja_yue_char_del.tiktoken", "pinyin.vocab",
+)
+REQUIRED_MODEL_DIRS = ("qwen0.6bemo4-merge",)
+
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 17860
+
+
+def _default_model_dir() -> str:
+    """用户可写数据目录；Program Files 不可写，模型绝不能放安装目录。"""
+    env = os.environ.get("INDEXTTS_MODEL_DIR")
+    if env:
+        return env
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+        return os.path.join(base, "IndexTTS", "models", "IndexTTS-2.5")
+    base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    return os.path.join(base, "indextts", "models", "IndexTTS-2.5")
+
+
+def missing_model_files(model_dir=None) -> list:
+    d = model_dir or _MODEL_DIR
+    if not d:
+        return ["<model-dir not set>"]
+    missing = [f for f in REQUIRED_MODEL_FILES if not os.path.exists(os.path.join(d, f))]
+    missing += [x + "/" for x in REQUIRED_MODEL_DIRS if not os.path.isdir(os.path.join(d, x))]
+    return missing
+
+
+def _download_worker():
+    try:
+        from indextts.utils.model_download import snapshot_download, ensure_models_available
+        print("[indextts-daemon] downloading main model: " + MAIN_MODEL_REPO, flush=True)
+        snapshot_download(MAIN_MODEL_REPO, local_dir=_MODEL_DIR)
+        print("[indextts-daemon] downloading auxiliary models (hf_cache)", flush=True)
+        ensure_models_available(_MODEL_DIR)
+        with _DOWNLOAD_LOCK:
+            _DOWNLOAD.update(state="done", error=None)
+        print("[indextts-daemon] model download complete", flush=True)
+    except Exception as e:
+        with _DOWNLOAD_LOCK:
+            _DOWNLOAD.update(state="error", error=str(e))
+        print("[indextts-daemon] model download failed: " + str(e), file=sys.stderr, flush=True)
+
+
+def start_model_download(force: bool = False) -> dict:
+    missing = missing_model_files()
+    if not missing and not force:
+        with _DOWNLOAD_LOCK:
+            _DOWNLOAD.update(state="done", error=None)
+        return dict(_DOWNLOAD)
+    with _DOWNLOAD_LOCK:
+        if _DOWNLOAD.get("state") == "downloading":
+            return dict(_DOWNLOAD)
+        _DOWNLOAD.update(state="downloading", error=None)
+    threading.Thread(target=_download_worker, name="indextts-model-download", daemon=True).start()
+    return dict(_DOWNLOAD)
 
 
 def model_status() -> dict:
@@ -38,6 +101,8 @@ def model_status() -> dict:
         torch_available = False
         cuda = False
         device = None
+    with _DOWNLOAD_LOCK:
+        download = dict(_DOWNLOAD)
     return {
         "model_loaded": loaded,
         "model_dir": _MODEL_DIR,
@@ -45,6 +110,8 @@ def model_status() -> dict:
         "torch_available": torch_available,
         "cuda_available": cuda,
         "device": device,
+        "missing": missing_model_files(),
+        "download": download,
     }
 
 
@@ -58,7 +125,11 @@ def _lazy_load_model():
         if not os.path.isdir(_MODEL_DIR):
             raise RuntimeError("model directory not found: " + str(_MODEL_DIR))
         if not os.path.isfile(_CFG_PATH):
-            raise RuntimeError("config not found: " + str(_CFG_PATH) + " (is the model package installed?)")
+            missing = ", ".join(missing_model_files())
+            raise RuntimeError(
+                "model not downloaded yet (missing: " + missing + "); "
+                "daemon auto-downloads on start, or POST /model/download"
+            )
         try:
             from indextts.infer_v2_5 import IndexTTS2
         except Exception as e:
@@ -144,6 +215,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, dict({"status": "ok"}, **model_status()))
         elif path == "/info":
             self._send_json(200, dict({"name": "indextts-daemon", "model_version": _MODEL_VERSION, "python": sys.version.split()[0]}, **model_status()))
+        elif path == "/model/status":
+            self._send_json(200, model_status())
         else:
             self._send_json(404, {"error": "unknown endpoint: " + path})
 
@@ -163,6 +236,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/model/unload":
                 _unload_model()
                 self._send_json(200, {"model_loaded": False})
+            elif path == "/model/download":
+                self._send_json(202, dict({"started": True}, **start_model_download(force=bool(payload.get("force", False)))))
             else:
                 self._send_json(404, {"error": "unknown endpoint: " + path})
         except ValueError as e:
@@ -176,21 +251,36 @@ def build_server(host, port):
 
 
 def main(argv=None) -> int:
-    global _MODEL_DIR, _CFG_PATH, _MODEL_VERSION, _USE_QWEN_EMO
+    global _MODEL_DIR, _CFG_PATH, _MODEL_VERSION, _USE_QWEN_EMO, _AUTO_DOWNLOAD
     parser = argparse.ArgumentParser(prog="indextts-daemon", description="IndexTTS local daemon")
     parser.add_argument("--host", default=DEFAULT_HOST)
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
-    parser.add_argument("--model-dir", default=os.environ.get("INDEXTTS_MODEL_DIR", "checkpoints"))
+    parser.add_argument("--model-dir", default=_default_model_dir())
     parser.add_argument("--cfg-path", default=None)
     parser.add_argument("--model-version", default="2.5")
     parser.add_argument("--no-qwen-emo", action="store_true")
     parser.add_argument("--preload", action="store_true")
+    parser.add_argument("--no-auto-download", dest="auto_download", action="store_false",
+                        help="do not download the model on first start")
+    parser.set_defaults(auto_download=True)
     args = parser.parse_args(argv)
 
     _MODEL_DIR = os.path.abspath(args.model_dir)
     _CFG_PATH = os.path.abspath(args.cfg_path) if args.cfg_path else os.path.join(_MODEL_DIR, "config.yaml")
     _MODEL_VERSION = args.model_version
     _USE_QWEN_EMO = not args.no_qwen_emo
+    _AUTO_DOWNLOAD = args.auto_download
+
+    missing = missing_model_files()
+    if missing:
+        print("[indextts-daemon] model missing: " + ", ".join(missing), flush=True)
+        if _AUTO_DOWNLOAD:
+            print("[indextts-daemon] starting background model download -> " + _MODEL_DIR, flush=True)
+            start_model_download()
+        else:
+            print("[indextts-daemon] auto-download disabled; POST /model/download to fetch", flush=True)
+    else:
+        print("[indextts-daemon] model files present", flush=True)
 
     print("[indextts-daemon] listening on http://" + args.host + ":" + str(args.port), flush=True)
     print("[indextts-daemon] model_dir=" + _MODEL_DIR, flush=True)

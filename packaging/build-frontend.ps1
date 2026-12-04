@@ -25,10 +25,6 @@ try {
     cargo run -- --snap $snap 2>&1 | Tee-Object -FilePath (Join-Path $frontend "snap.log")
     if ($LASTEXITCODE -ne 0) { Write-Warning "headless --snap failed (exit $LASTEXITCODE); see snap.log" }
 
-    $tree = Join-Path $frontend "tree.txt"
-    cargo run -- --tree 2>&1 | Tee-Object -FilePath $tree
-    if ($LASTEXITCODE -ne 0) { Write-Warning "headless --tree failed (exit $LASTEXITCODE)" }
-
     # release 构建用于分发（不出 headless）
     cargo build --release
     if ($LASTEXITCODE -ne 0) { throw "cargo build --release failed" }
@@ -38,6 +34,7 @@ try {
 
 $exe = Join-Path $appDir "target\release\indextts-frontend.exe"
 Copy-Item -Force $exe (Join-Path $frontend "indextts-frontend.exe")
+Copy-Item -Force (Join-Path $appDir "update.ps1") (Join-Path $frontend "update.ps1")
 
 # 运行时约定：backend/ 与 model/ 放在本 exe 同级（见 main.rs 默认值 + INDEXTTS_* 环境变量）。
 $readme = @"
