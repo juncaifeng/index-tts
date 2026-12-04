@@ -235,7 +235,7 @@ fn synth_view(s: &State, t: &tok::Theme, body: TextStyle) -> El {
 
     let mut lang_row = rune::el().gap(6.0);
     for &(code, label) in LANGS {
-        let active = s.lang == *code;
+        let active = s.lang == code;
         let pill = button(label, if active { Color::WHITE } else { t.text },
             if active { tok::accent(0, true) } else { t.card })
             .on_press(move |s: &mut State| s.lang = code);
@@ -268,7 +268,7 @@ fn synth_view(s: &State, t: &tok::Theme, body: TextStyle) -> El {
         s.out_path = out.to_string_lossy().into_owned();
         let payload = serde_json::json!({
             "text": text,
-            "spk_audio_prompt": ref_audio.to_string_lossy(),
+            "spk_audio_prompt": ref_audio.to_string_lossy().to_string(),
             "lang": s.lang,
             "output_path": s.out_path,
             "duration_factor": 1.0,
