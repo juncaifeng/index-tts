@@ -22,5 +22,5 @@ Copy-Item -Force $exe (Join-Path $frontend "indextts-frontend.exe")
 
 $zip = Join-Path $OutDir "indextts-frontend-windows-x64.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
-Compress-Archive -Path (Join-Path $frontend "*") -DestinationPath $zip
+tar -a -c -f $zip -C $frontend .
 Write-Host "frontend package: $zip"

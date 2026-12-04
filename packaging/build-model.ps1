@@ -18,5 +18,5 @@ hf download $Repo --local-dir $model
 
 $zip = Join-Path $OutDir "indextts-model-2.5.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
-Compress-Archive -Path (Join-Path $model "*") -DestinationPath $zip
+tar -a -c -f $zip -C $model .
 Write-Host "model package: $zip"
