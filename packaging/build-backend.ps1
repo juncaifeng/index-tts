@@ -23,7 +23,7 @@ New-Item -ItemType Directory -Force $backend | Out-Null
 uv python install $PythonVersion
 $basePython = (uv python find $PythonVersion).Trim()
 Write-Host "base python-build-standalone: $basePython"
-$baseRoot = Split-Path (Split-Path $basePython -Parent) -Parent
+$baseRoot = Split-Path $basePython -Parent
 Copy-Item -Recurse -Force $baseRoot (Join-Path $backend "python-runtime")
 
 # 2) 随包 uv（首次启动用它安装 torch/依赖；用户机器无需装 uv）

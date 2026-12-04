@@ -52,7 +52,9 @@ jobs:
           if (Test-Path (Join-Path $smoke "src\site-packages")) { throw "torch/deps must NOT be bundled (A plan)" }
           & (Join-Path $smoke "uv.exe") --version
           $env:PYTHONPATH = (Join-Path $smoke "src")
-          & (Join-Path $smoke "python-runtime\python.exe") -m indextts.daemon --help
+          $runtimePython = (Get-ChildItem (Join-Path $smoke "python-runtime") -Recurse -Filter python.exe | Select-Object -First 1).FullName
+          if (-not $runtimePython) { throw "python.exe not found under python-runtime" }
+          & $runtimePython -m indextts.daemon --help
           if ($LASTEXITCODE -ne 0) { throw "indextts.daemon --help failed" }
           Write-Host "backend package smoke OK"
       - name: Build frontend (Rune + headless snapshot)
