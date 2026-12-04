@@ -6,6 +6,7 @@ on:
     paths:
       - "Dockerfile.ci"
       - ".github/workflows/docker-ghcr.yml"
+      - ".dockerignore"
       - "indextts/**"
       - "pyproject.toml"
   workflow_dispatch:
