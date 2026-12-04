@@ -43,6 +43,16 @@ jobs:
         shell: pwsh
         run: pwsh packaging/build-frontend.ps1 -OutDir artifacts
 
+      - name: Upload headless UI snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: headless-ui
+          path: |
+            artifacts/frontend/daemon-page.png
+            artifacts/frontend/tree.txt
+            artifacts/frontend/snap.log
+          if-no-files-found: warn
+
       - name: Build model package (IndexTTS-2.5 weights)
         shell: pwsh
         run: pwsh packaging/build-model.ps1 -OutDir artifacts
