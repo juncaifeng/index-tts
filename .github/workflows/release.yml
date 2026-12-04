@@ -39,6 +39,22 @@ jobs:
         shell: pwsh
         run: pwsh packaging/build-backend.ps1 -OutDir artifacts
 
+      - name: Smoke test backend package (no GPU / no torch)
+        shell: pwsh
+        run: |
+          Expand-Archive artifacts/indextts-backend-windows-x64.zip -DestinationPath artifacts/smoke -Force
+          $smoke = (Resolve-Path artifacts/smoke).Path
+          if (-not (Test-Path (Join-Path $smoke "uv.exe"))) { throw "backend package missing uv.exe" }
+          if (-not (Test-Path (Join-Path $smoke "bootstrap.ps1"))) { throw "backend package missing bootstrap.ps1" }
+          if (-not (Test-Path (Join-Path $smoke "run.ps1"))) { throw "backend package missing run.ps1" }
+          if (-not (Test-Path (Join-Path $smoke "src\pyproject.toml"))) { throw "backend package missing src/pyproject.toml" }
+          if (-not (Test-Path (Join-Path $smoke "src\indextts\infer_v2_5.py"))) { throw "backend package missing indextts source" }
+          if (Test-Path (Join-Path $smoke "src\site-packages")) { throw "torch/deps must NOT be bundled (A plan)" }
+          & (Join-Path $smoke "uv.exe") --version
+          $env:PYTHONPATH = (Join-Path $smoke "src")
+          & (Join-Path $smoke "python-runtime\python.exe") -m indextts.daemon --help
+          if ($LASTEXITCODE -ne 0) { throw "indextts.daemon --help failed" }
+          Write-Host "backend package smoke OK"
       - name: Build frontend (Rune + headless snapshot)
         shell: pwsh
         run: pwsh packaging/build-frontend.ps1 -OutDir artifacts
