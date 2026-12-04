@@ -1,0 +1,32 @@
+# IndexTTS 2.5 — CI image (public base, no local ComfyUI dependency)
+FROM python:3.11-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    HF_ENDPOINT=https://hf-mirror.com
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ffmpeg libsndfile1 libgomp1 git curl ca-certificates build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+RUN pip install --upgrade pip && \
+    pip install "torch==2.8.0" "torchaudio==2.8.0" \
+        --index-url https://download.pytorch.org/whl/cu128 && \
+    pip install \
+        "numpy==2.2.6" \
+        "transformers==4.52.1" \
+        "gradio==5.45.0" \
+        einops huggingface_hub librosa omegaconf safetensors scipy sentencepiece \
+        textstat tiktoken openai-whisper pyyaml requests json5 matplotlib packaging \
+        cn2an jieba modelscope accelerate==1.8.1 munch ffmpeg-python \
+        descript-audiotools==0.7.2 g2p-en fugashi unidic-lite WeTextProcessing torchcodec
+
+COPY . /app
+RUN pip install --no-deps -e .
+
+EXPOSE 7860
+
+CMD ["python", "webui.py", "--host", "0.0.0.0", "--port", "7860", \
+     "--model_dir", "/app/checkpoints", "--version", "2.5", "--fp16"]
