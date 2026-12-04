@@ -40,10 +40,9 @@ Copy-Item -Force (Join-Path $appDir "update.ps1") (Join-Path $frontend "update.p
 $readme = @"
 IndexTTS frontend package
 =========================
-1) 解压后端包到同一目录，得到 backend\python\Scripts\python.exe（或设置 INDEXTTS_BACKEND_PYTHON）。
-2) 解压模型包到同一目录的 model\（或设置 INDEXTTS_MODEL_DIR）。
+1) 安装器会把前端 + 后端服务装到 %LOCALAPPDATA%\Programs\IndexTTS。
+2) 首次运行会自动下载模型到 %LOCALAPPDATA%\IndexTTS\models\IndexTTS-2.5（无需手动下载）。
 3) 运行 indextts-frontend.exe；daemon 默认监听 http://127.0.0.1:17860。
-   - 或先手动开 daemon: backend\python\Scripts\python.exe -m indextts.daemon --model-dir model
 "@
 Set-Content -Encoding UTF8 (Join-Path $frontend "README.txt") $readme
 
