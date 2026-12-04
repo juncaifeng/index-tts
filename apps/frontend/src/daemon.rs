@@ -106,18 +106,6 @@ impl Daemon {
         self.start(python, model_dir, port);
     }
 
-    pub fn status_label(&mut self) -> String {
-        if self.is_running() {
-            self.status = Status::Running;
-        }
-        match self.status {
-            Status::Stopped => "已停止".into(),
-            Status::Starting => "启动中".into(),
-            Status::Running => "运行中".into(),
-            Status::Error => "出错".into(),
-        }
-    }
-
     pub fn endpoint(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
     }
@@ -142,5 +130,4 @@ impl Daemon {
             Status::Error => "出错".into(),
         }
     }
-    pub fn clone_status(&self) -> Status { self.status }
 }

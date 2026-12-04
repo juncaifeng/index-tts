@@ -292,6 +292,7 @@ fn synth_view(s: &State, t: &tok::Theme, body: TextStyle) -> El {
                 .h(180.0)
                 .padding(10.0)
                 .fill(t.card)
+                .label("要合成的文本")
                 .on_edit(|s: &mut State| &mut s.text),
         )
         .child(rune::text(ref_text).font(body).color(t.text))
@@ -334,7 +335,13 @@ fn daemon_view(s: &State, t: &tok::Theme, body: TextStyle) -> El {
 fn main() {
     let mut spec = AppSpec::new("IndexTTS", (960.0, 720.0), init, view);
     spec.min_size = Some((680.0, 520.0));
-    spec.setup = Some(|s: &mut State, waker| s.job.set_waker(waker));
+    spec.setup = Some(|s: &mut State, waker| {
+        s.job.set_waker(waker);
+        // 启动即拉起后端 daemon（首次会在线安装依赖并下载模型，日志见 Daemon 页）。
+        let py = s.backend_python.clone();
+        let md = s.model_dir.clone();
+        s.daemon.start(&py, &md, s.port);
+    });
     spec.poll = Some(|s: &mut State, _t: f64, tx: &mut rune::Tx| {
         let Some(result) = s.job.take() else { return false };
         s.generating = false;
