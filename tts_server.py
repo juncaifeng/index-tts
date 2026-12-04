@@ -1,9 +1,9 @@
 """OpenAI-compatible TTS service for IndexTTS 2.5."""
-import asyncio, base64, os, subprocess, time, uuid
+import asyncio, base64, os, re, subprocess, time, uuid
 from typing import Optional
 
 import torch
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
@@ -39,6 +39,16 @@ class SpeechRequest(BaseModel):
     lang: str = "ZH"
     reference_audio: Optional[str] = None
     reference_text: Optional[str] = None
+
+
+def clear_spk_cache():
+    for attr in ("cache_spk_cond", "cache_spk_audio_prompt"):
+        if hasattr(tts, attr):
+            setattr(tts, attr, None)
+
+
+def valid_name(name: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z0-9_-]{1,32}", name or ""))
 
 
 def list_voices():
@@ -94,6 +104,50 @@ def models():
 @app.get("/v1/voices")
 def voices():
     return {"voices": [{"id": k, "reference_text": v["reference_text"]} for k, v in list_voices().items()]}
+
+
+@app.post("/v1/voices")
+async def upload_voice(name: str = Form(...), file: UploadFile = File(...), reference_text: str = Form("")):
+    if not valid_name(name):
+        raise HTTPException(400, "name must match [A-Za-z0-9_-]{1,32}")
+    data = await file.read()
+    if not data:
+        raise HTTPException(400, "empty file")
+    if len(data) > 20 * 1024 * 1024:
+        raise HTTPException(413, "file larger than 20MB")
+    ext = os.path.splitext(file.filename or "audio.wav")[1] or ".wav"
+    raw = f"/tmp/up-{uuid.uuid4().hex[:8]}{ext}"
+    with open(raw, "wb") as f:
+        f.write(data)
+    dst = os.path.join(VOICE_DIR, name + ".wav")
+    try:
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-ar", "24000", "-ac", "1", dst], check=True)
+    except subprocess.CalledProcessError:
+        raise HTTPException(400, "cannot decode audio (need wav/mp3/flac/m4a)")
+    finally:
+        if os.path.exists(raw):
+            os.remove(raw)
+    if reference_text:
+        with open(os.path.join(VOICE_DIR, name + ".txt"), "w", encoding="utf-8") as f:
+            f.write(reference_text)
+    clear_spk_cache()
+    return {"id": name, "path": dst, "reference_text": reference_text}
+
+
+@app.delete("/v1/voices/{name}")
+def delete_voice(name: str):
+    if not valid_name(name):
+        raise HTTPException(400, "invalid name")
+    removed = []
+    for ext in (".wav", ".mp3", ".flac", ".m4a", ".txt"):
+        p = os.path.join(VOICE_DIR, name + ext)
+        if os.path.exists(p):
+            os.remove(p)
+            removed.append(ext)
+    if not removed:
+        raise HTTPException(404, f"voice '{name}' not found")
+    clear_spk_cache()
+    return {"deleted": name, "files": removed}
 
 
 @app.post("/v1/audio/speech")
