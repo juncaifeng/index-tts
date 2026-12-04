@@ -3,10 +3,11 @@ import asyncio, base64, os, re, subprocess, time, uuid
 from typing import Optional
 
 import torch
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Response as FastAPIResponse, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
+import metrics_lite as metrics
 
 from indextts.infer_v2_5 import IndexTTS2
 
@@ -15,6 +16,8 @@ VOICE_DIR = os.environ.get("VOICE_DIR", "/app/voices")
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 app = FastAPI(title="IndexTTS 2.5 OpenAI-compatible API")
+
+
 lock = asyncio.Lock()
 
 print(f">> loading IndexTTS2 from {MODEL_DIR} on {DEVICE}", flush=True)
@@ -91,6 +94,12 @@ def synth(text, ref, lang, duration_factor, out_path):
     return out_path
 
 
+@app.get("/metrics")
+def metrics_endpoint():
+    metrics.gauge("tts_voices", len(list_voices()), help_text="Registered voices")
+    return FastAPIResponse(metrics.render(), media_type="text/plain; version=0.0.4; charset=utf-8")
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "device": DEVICE, "voices": sorted(list_voices())}
@@ -160,6 +169,7 @@ async def speech(req: SpeechRequest):
 
     ref = resolve_reference(req)
     speed = max(0.5, min(2.0, req.speed or 1.0))
+    metrics.inc("tts_characters_total", {"voice": req.voice}, len(req.input), "Characters synthesized")
     tmp_wav = f"/tmp/tts-{uuid.uuid4().hex[:10]}.wav"
     started = time.time()
     try:
@@ -174,8 +184,17 @@ async def speech(req: SpeechRequest):
             data = open(out, "rb").read()
             os.remove(out)
             media = "audio/mpeg" if fmt == "mp3" else "audio/ogg"
-        print(f">> {len(req.input)} chars, voice={req.voice}, {time.time()-started:.2f}s", flush=True)
+        elapsed = time.time() - started
+        metrics.inc("tts_requests_total", {"voice": req.voice, "status": "ok"}, 1, "TTS requests")
+        metrics.observe("tts_latency_seconds", elapsed, {"voice": req.voice}, "TTS latency")
+        print(f">> {len(req.input)} chars, voice={req.voice}, {elapsed:.2f}s", flush=True)
         return Response(content=data, media_type=media)
+    except HTTPException:
+        metrics.inc("tts_requests_total", {"voice": req.voice, "status": "error"}, 1, "TTS requests")
+        raise
+    except Exception:
+        metrics.inc("tts_requests_total", {"voice": req.voice, "status": "error"}, 1, "TTS requests")
+        raise
     finally:
         if os.path.exists(tmp_wav):
             os.remove(tmp_wav)
