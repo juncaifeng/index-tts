@@ -11,6 +11,8 @@ param(
     [string]$RepoRoot = (Resolve-Path "$PSScriptRoot\..").Path
 )
 $ErrorActionPreference = "Stop"
+New-Item -ItemType Directory -Force $OutDir | Out-Null
+$OutDir = (Resolve-Path $OutDir).Path
 $appDir = Join-Path $RepoRoot "apps\frontend"
 $frontend = Join-Path $OutDir "frontend"
 New-Item -ItemType Directory -Force $frontend | Out-Null
