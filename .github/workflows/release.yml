@@ -60,10 +60,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = if (${{ github.ref_type }} -eq 'tag') { ${{ github.ref_name }} } else { ${{ inputs.tag }} }
+          $tag = if ('${{ github.ref_type }}' -eq 'tag') { '${{ github.ref_name }}' } else { '${{ inputs.tag }}' }
           if (-not $tag) { $tag = 'v2.5.0' }
           $files = @(Get-ChildItem artifacts/*.zip | ForEach-Object { $_.FullName })
           $sums = Join-Path (Resolve-Path artifacts) 'SHA256SUMS.txt'
-          gh release create $tag $files $sums --title "IndexTTS $tag" --notes "三包：模型包 + 后端包(uv+python-build-standalone) + 前端包(Rune 桌面 UI + daemon 页面)。" --generate-notes
+          gh release create $tag $files $sums --title "IndexTTS $tag" --notes "三包：模型包 + 后端包(uv+python-build-standalone) + 前端包(Rune 桌面 UI + daemon 页面)。"
           # 若 release 已存在则改为 upload
           if ($LASTEXITCODE -ne 0) { gh release upload $tag $files $sums --clobber }
