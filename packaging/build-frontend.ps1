@@ -7,7 +7,7 @@
 #>
 param(
     [string]$OutDir = "artifacts",
-    [string]$RepoRoot = (Resolve-Path "$PSScriptRoot\..\..").Path
+    [string]$RepoRoot = (Resolve-Path "$PSScriptRoot\..").Path
 )
 $ErrorActionPreference = "Stop"
 $appDir = Join-Path $RepoRoot "apps\frontend"

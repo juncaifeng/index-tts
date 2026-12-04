@@ -7,7 +7,7 @@
 param(
     [string]$OutDir = "artifacts",
     [string]$PythonVersion = "3.11.13",
-    [string]$RepoRoot = (Resolve-Path "$PSScriptRoot\..\..").Path
+    [string]$RepoRoot = (Resolve-Path "$PSScriptRoot\..").Path
 )
 
 $ErrorActionPreference = "Stop"
