@@ -26,7 +26,8 @@ RUN pip install --upgrade pip && \
 COPY . /app
 RUN pip install --no-deps -e .
 
-EXPOSE 7860
+EXPOSE 8189 7860
 
-CMD ["python", "webui.py", "--host", "0.0.0.0", "--port", "7860", \
-     "--model_dir", "/app/checkpoints", "--version", "2.5", "--fp16"]
+# OpenAI-compatible TTS API (default). Run the WebUI with:
+#   docker run ... <image> python webui.py --host 0.0.0.0 --port 7860 --model_dir /app/checkpoints --version 2.5 --fp16
+CMD ["python", "tts_server.py"]
