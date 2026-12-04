@@ -102,6 +102,7 @@ fn main() {
             if id == "open" { handle_show.show(); }
             else if id == "quit" { handle_quit.quit(); }
         }
+        _ => {}
     }).ok();
 
     // keep_running: 关闭窗口不退出，留在托盘后台；由托盘"退出"结束。
