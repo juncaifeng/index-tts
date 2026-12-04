@@ -50,7 +50,8 @@ jobs:
       - name: Checksums
         shell: pwsh
         run: |
-          Get-ChildItem artifacts/*.zip | ForEach-Object {
+          # 覆盖 zip + 分片(.zip.NNN) + json，排除 SHA256SUMS 自身
+          Get-ChildItem artifacts/* -File | Where-Object { $_.Name -ne 'SHA256SUMS.txt' } | ForEach-Object {
             $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "$h  $($_.Name)"
           } | Set-Content artifacts/SHA256SUMS.txt
