@@ -105,6 +105,7 @@ def health():
     return {"status": "ok", "device": DEVICE, "voices": sorted(list_voices())}
 
 
+@app.get("/models")
 @app.get("/v1/models")
 def models():
     return {"object": "list", "data": [{"id": "tts-1", "object": "model", "owned_by": "indextts"}]}
