@@ -54,7 +54,9 @@ jobs:
 
       - name: Install NSIS
         shell: pwsh
-        run: choco install nsis -y --no-progress
+        run: |
+          choco install nsis -y --no-progress
+          Get-ChildItem "C:\Program Files (x86)\NSIS\makensis.exe","C:\ProgramData\chocolatey\bin\makensis.exe" -ErrorAction SilentlyContinue | Select-Object FullName
 
       - name: Build installer (前端 + 后端服务)
         shell: pwsh

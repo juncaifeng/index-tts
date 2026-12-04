@@ -29,6 +29,22 @@ Copy-Item -Recurse -Force $backendDir (Join-Path $app "backend")
 
 $setup = Join-Path $OutDir "indextts-setup-windows-x64.exe"
 if (Test-Path $setup) { Remove-Item $setup -Force }
-& makensis "/DAPPDIR=$app" "/DOUTFILE=$setup" (Join-Path $RepoRoot "packaging\indextts.nsi")
+
+$makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+if (-not $makensis) {
+    $candidates = @(
+        (Join-Path ${env:ProgramFiles(x86)} "NSIS\makensis.exe"),
+        (Join-Path $env:ProgramFiles "NSIS\makensis.exe"),
+        "C:\ProgramData\chocolatey\bin\makensis.exe",
+        (Join-Path $env:ChocolateyInstall "bin\makensis.exe")
+    )
+    foreach ($c in $candidates) {
+        if ($c -and (Test-Path $c)) { $makensis = $c; break }
+    }
+}
+if (-not $makensis) { throw ("makensis not found. Checked: " + ($candidates -join ", ")) }
+Write-Host "makensis: $makensis"
+
+& $makensis "/DAPPDIR=$app" "/DOUTFILE=$setup" (Join-Path $RepoRoot "packaging\indextts.nsi")
 if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
 Write-Host "installer: $setup"
