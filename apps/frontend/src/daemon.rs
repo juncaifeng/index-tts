@@ -1,4 +1,4 @@
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 
@@ -6,6 +6,10 @@ use std::process::{Child, Command, Stdio};
 use std::os::windows::process::CommandExt;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const MAX_LOG_BYTES: u64 = 16 * 1024 * 1024;
+const TAIL_BYTES: u64 = 512 * 1024;
+const MAX_LOG_LINES: usize = 600;
+const MAX_LINE_CHARS: usize = 1500;
 
 /// Lifecycle + status of the IndexTTS backend daemon (sidecar process).
 #[derive(Default)]
@@ -58,6 +62,11 @@ impl Daemon {
         self.status = Status::Starting;
 
         let log_path = std::env::temp_dir().join("indextts-daemon.log");
+        // A long generation writes tqdm progress with huge space-padded erase lines.
+        // Rotate before it grows without bound; logs() reads only a clean tail anyway.
+        if std::fs::metadata(&log_path).map(|m| m.len() > MAX_LOG_BYTES).unwrap_or(false) {
+            let _ = std::fs::remove_file(&log_path);
+        }
         let log_file = std::fs::File::create(&log_path).ok();
         let err_file = log_file.as_ref().and_then(|f| f.try_clone().ok());
 
@@ -110,14 +119,25 @@ impl Daemon {
         format!("http://127.0.0.1:{}", self.port)
     }
 
-    /// Tail of the captured daemon log (last ~4000 bytes).
+    pub fn log_path_string(&self) -> String {
+        self.log_path
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default()
+    }
+
+    /// Clean tail of the captured daemon log: last 512 KiB, progress-bar erase
+    /// runs and whitespace-only segments removed, at most 600 lines.
     pub fn logs(&self) -> String {
         let Some(path) = &self.log_path else { return String::new(); };
         let Ok(mut f) = std::fs::File::open(path) else { return String::new(); };
+        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+        if len > TAIL_BYTES {
+            let _ = f.seek(SeekFrom::Start(len - TAIL_BYTES));
+        }
         let mut buf = Vec::new();
         let _ = f.read_to_end(&mut buf);
-        let start = buf.len().saturating_sub(4000);
-        String::from_utf8_lossy(&buf[start..]).into_owned()
+        sanitize_log(&String::from_utf8_lossy(&buf))
     }
 }
 
@@ -130,4 +150,49 @@ impl Daemon {
             Status::Error => "出错".into(),
         }
     }
+}
+
+/// Drop ANSI escapes, split on CR/LF (tqdm redraws with \r and pads with spaces),
+/// keep non-empty lines, cap line length, and return the last MAX_LOG_LINES.
+fn sanitize_log(raw: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for segment in raw.split(|c| c == '\n' || c == '\r') {
+        let clean = strip_ansi(segment);
+        let line = clean.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let count = line.chars().count();
+        if count > MAX_LINE_CHARS {
+            let mut clipped: String = line.chars().take(MAX_LINE_CHARS).collect();
+            clipped.push_str(" …(truncated)");
+            out.push(clipped);
+        } else {
+            out.push(line.to_string());
+        }
+    }
+    let start = out.len().saturating_sub(MAX_LOG_LINES);
+    out[start..].join("\n")
+}
+
+fn strip_ansi(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            if matches!(chars.peek(), Some('[')) {
+                chars.next();
+                while let Some(n) = chars.next() {
+                    if ('@'..='~').contains(&n) {
+                        break;
+                    }
+                }
+            } else {
+                let _ = chars.next();
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }

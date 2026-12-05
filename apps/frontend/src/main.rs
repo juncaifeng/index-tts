@@ -2,15 +2,17 @@
 // 发布版不带控制台窗口：这是桌面应用，不是终端程序。
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::cell::Cell;
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::rc::Rc;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rune::tok::{self, Family};
 use rune::{
-    App, AppSpec, Color, Cx, El, Latest, Player, TextEdit, TextStyle, Tray, TrayEvent, TrayIcon,
-    TrayItem, TraySpec, text_input,
+    App, AppSpec, Color, Cx, El, Latest, Player, ScrollSource, TextEdit, TextStyle, Tray,
+    TrayEvent, TrayIcon, TrayItem, TraySpec, text_input,
 };
 
 #[cfg(windows)]
@@ -50,6 +52,9 @@ struct State {
     model_dir: String,
     port: u16,
     note: String,
+    log_follow: bool,
+    /// Set by the log viewport when the user scrolls it directly; poll turns follow off.
+    follow_break: Rc<Cell<bool>>,
 }
 
 impl Default for State {
@@ -69,6 +74,8 @@ impl Default for State {
             model_dir: default_model_dir(),
             port: DEFAULT_PORT,
             note: String::new(),
+            log_follow: true,
+            follow_break: Rc::new(Cell::new(false)),
         }
     }
 }
@@ -169,6 +176,15 @@ fn spawn_update() {
     let _ = cmd.spawn();
 }
 
+fn reveal_file(path: &str) {
+    if path.is_empty() {
+        return;
+    }
+    let _ = std::process::Command::new("explorer")
+        .arg(format!("/select,{path}"))
+        .spawn();
+}
+
 fn open_model_dir(dir: &str) {
     let _ = std::process::Command::new("explorer").arg(dir).spawn();
 }
@@ -183,6 +199,23 @@ fn button(label: &str, fg: Color, bg: Color) -> El {
         .radius(6.0)
         .fill(bg)
         .child(rune::text(label).font(cjk(tok::type_::BODY)).color(fg))
+}
+
+fn copy_text(text: &str) {
+    let mut cmd = std::process::Command::new("powershell");
+    cmd.args([
+        "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+        "-Command", "$t=[Console]::In.ReadToEnd(); Set-Clipboard -Value $t",
+    ]);
+    cmd.stdin(std::process::Stdio::piped());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    if let Ok(mut child) = cmd.spawn() {
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(text.as_bytes());
+        }
+        let _ = child.wait();
+    }
 }
 
 fn is_headless() -> bool {
@@ -342,7 +375,106 @@ fn daemon_view(s: &State, t: &tok::Theme, body: TextStyle) -> El {
         .child(rune::text(format!("endpoint: {}", s.daemon.endpoint())).font(body).color(t.text_secondary))
         .child(rune::text(format!("模型包: {}", s.model_dir)).font(body).color(t.text_secondary))
         .child(rune::text("—— daemon 日志 ——").font(body).color(t.text))
-        .child(rune::text(s.daemon.logs()).font(body).color(t.text_secondary))
+        .child({
+            let follow_label = if s.log_follow { "自动跟随: 开" } else { "自动跟随: 关" };
+            let follow = button(follow_label, t.text, t.card)
+                .on_press(|s: &mut State| s.log_follow = !s.log_follow);
+            let bottom = button("到底部", t.text, t.card)
+                .on_press_tx(|s: &mut State, tx: &mut rune::Tx| {
+                    s.log_follow = true;
+                    tx.scroll_to_bottom_instant("log");
+                });
+            let page_up = button("上翻一页", t.text, t.card)
+                .on_press_tx(|s: &mut State, tx: &mut rune::Tx| {
+                    s.log_follow = false;
+                    tx.scroll_page("log", -1);
+                });
+            let page_down = button("下翻一页", t.text, t.card)
+                .on_press_tx(|s: &mut State, tx: &mut rune::Tx| {
+                    s.log_follow = false;
+                    tx.scroll_page("log", 1);
+                });
+            let copy_all = button("复制全部", t.text, t.card)
+                .on_press(|s: &mut State| copy_text(&s.daemon.logs()));
+            let copy_tail = button("复制最后100行", t.text, t.card).on_press(|s: &mut State| {
+                let log = s.daemon.logs();
+                let lines: Vec<&str> = log.lines().collect();
+                let start = lines.len().saturating_sub(100);
+                copy_text(&lines[start..].join("\n"));
+            });
+            let copy_errors = button("复制错误行", t.text, t.card).on_press(|s: &mut State| {
+                let log = s.daemon.logs();
+                let picked: Vec<&str> = log
+                    .lines()
+                    .filter(|l| {
+                        let low = l.to_ascii_lowercase();
+                        low.contains("error")
+                            || low.contains("failed")
+                            || low.contains("traceback")
+                            || low.contains("exception")
+                            || l.contains("失败")
+                    })
+                    .collect();
+                let text = if picked.is_empty() {
+                    "（日志里没有错误行）".to_string()
+                } else {
+                    picked.join("\n")
+                };
+                copy_text(&text);
+            });
+            let open_log = button("打开日志文件", t.text, t.card).on_press(|s: &mut State| {
+                reveal_file(&s.daemon.log_path_string());
+            });
+            let refresh = button("刷新", t.text, t.card)
+                .on_press_tx(|_s: &mut State, tx: &mut rune::Tx| tx.instant());
+            rune::el()
+                .gap(8.0)
+                .child(follow)
+                .child(bottom)
+                .child(page_up)
+                .child(page_down)
+                .child(copy_all)
+                .child(copy_tail)
+                .child(copy_errors)
+                .child(open_log)
+                .child(refresh)
+        })
+        .child(
+            rune::text("显示最后 600 行；进度条回车与空白已清理。可选中后 Ctrl+C，或点上方复制。")
+                .font(body)
+                .color(t.text_secondary),
+        )
+        .child(
+            rune::el()
+                .key("log")
+                .scroll(if s.log_follow {
+                    rune::ScrollSpec::stick_bottom()
+                } else {
+                    rune::ScrollSpec::default()
+                })
+                .on_scroll_offset({
+                    let flag = s.follow_break.clone();
+                    move |pos: rune::ScrollPos| {
+                        if pos.source == ScrollSource::Direct {
+                            flag.set(true);
+                        }
+                    }
+                })
+                .w_full()
+                .h(340.0)
+                .fill(t.card)
+                .padding(8.0)
+                .scroll_edge_fade(12.0)
+                .child(
+                    rune::text(s.daemon.logs())
+                        .font(TextStyle::new(12.0, 400.0).family(Family::Named(
+                            "Cascadia Mono, Consolas, Microsoft YaHei",
+                        )))
+                        .color(t.text_secondary)
+                        .selectable(true)
+                        .w_full(),
+                ),
+        )
 }
 
 fn main() {
@@ -358,7 +490,8 @@ fn main() {
         }
     });
     spec.poll = Some(|s: &mut State, _t: f64, tx: &mut rune::Tx| {
-        let Some(result) = s.job.take() else { return false };
+        let mut changed = false;
+        if let Some(result) = s.job.take() {
         s.generating = false;
         match result {
             Ok(path) => {
@@ -368,7 +501,21 @@ fn main() {
             Err(e) => s.message = format!("失败: {e}"),
         }
         tx.instant();
-        true
+        changed = true;
+        }
+        if s.follow_break.take() {
+            s.log_follow = false;
+            changed = true;
+        }
+        if s.tab == Tab::Daemon {
+            // Refresh the tail even with follow off, so copy/reading stays current.
+            if s.log_follow {
+                tx.scroll_to_bottom_instant("log");
+            }
+            tx.wake_after(Duration::from_millis(900));
+            changed = true;
+        }
+        changed
     });
 
     let app = App::new(spec);

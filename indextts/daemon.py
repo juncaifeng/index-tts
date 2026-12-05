@@ -27,10 +27,11 @@ _AUTO_DOWNLOAD = True
 _DOWNLOAD_LOCK = threading.Lock()
 _DOWNLOAD = {"state": "idle", "error": None}
 MAIN_MODEL_REPO = "IndexTeam/IndexTTS-2.5"
+# v2.5 的 config.yaml 把 emo_matrix/spk_matrix 映射到 feat2.pt/feat1.pt。
 REQUIRED_MODEL_FILES = (
     "config.yaml", "gpt.pth", "s2mel.pth", "wav2vec2bert_stats.pt",
-    "codec.pth", "emo_matrix", "spk_matrix",
-    "multilingual_zh_ja_yue_char_del.tiktoken", "pinyin.vocab",
+    "codec.pth", "feat1.pt", "feat2.pt",
+    "multilingual_zh_ja_yue_char_del.tiktoken",
 )
 REQUIRED_MODEL_DIRS = ("qwen0.6bemo4-merge",)
 

@@ -162,7 +162,7 @@ class IndexTTS2:
 
                 print(">> Preload custom CUDA kernel for BigVGAN", activation1d.anti_alias_activation_cuda)
             except Exception as e:
-                print(">> Failed to load custom CUDA kernel for BigVGAN. Falling back to torch.")
+                print(">> BigVGAN custom CUDA kernel unavailable (ninja/CUDA toolkit missing); using PyTorch fallback (output unchanged).")
                 print(f"{e!r}")
                 self.use_cuda_kernel = False
 
