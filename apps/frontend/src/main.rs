@@ -99,6 +99,11 @@ fn default_model_dir() -> String {
     if let Ok(p) = std::env::var("INDEXTTS_MODEL_DIR") {
         return p;
     }
+    // 安装目录旁的 model/（用户在 E: 等大分区安装时优先），避免塞满 C:。
+    let local = exe_dir().join("model");
+    if local.exists() {
+        return local.to_string_lossy().into_owned();
+    }
     if cfg!(windows) {
         let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into());
         std::path::Path::new(&base)

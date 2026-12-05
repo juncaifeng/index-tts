@@ -5,6 +5,11 @@ $root = $PSScriptRoot
 $ready = Join-Path $root ".ready"
 if (Test-Path $ready) { exit 0 }
 
+# Keep the multi-GB uv cache on the install drive, not on a small C:.
+$cache = Join-Path (Split-Path $root -Parent) "uv-cache"
+New-Item -ItemType Directory -Force $cache | Out-Null
+$env:UV_CACHE_DIR = $cache
+
 $uv = Join-Path $root "uv.exe"
 $python = Join-Path $root "python-runtime\python.exe"
 if (-not (Test-Path $python)) { $python = Join-Path $root "python-runtime\bin\python3" }
@@ -20,6 +25,7 @@ if (-not (Test-Path $venvPython)) {
     if (-not (Test-Path $venvPython)) { $venvPython = Join-Path $venv "bin\python" }
 }
 
+Write-Host "[bootstrap] cache=$cache"
 Write-Host "[bootstrap] installing torch (CUDA) + indextts (first run, may take a while)"
 & $uv pip install --python $venvPython (Join-Path $root "src")
 if ($LASTEXITCODE -ne 0) { throw "uv pip install failed" }
