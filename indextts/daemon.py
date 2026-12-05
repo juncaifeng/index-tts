@@ -260,6 +260,8 @@ def main(argv=None) -> int:
     parser.add_argument("--model-version", default="2.5")
     parser.add_argument("--no-qwen-emo", action="store_true")
     parser.add_argument("--preload", action="store_true")
+    parser.add_argument("--auto-download", dest="auto_download", action="store_true",
+                        help="download the model on first start (default)")
     parser.add_argument("--no-auto-download", dest="auto_download", action="store_false",
                         help="do not download the model on first start")
     parser.set_defaults(auto_download=True)
