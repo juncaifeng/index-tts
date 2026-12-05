@@ -1,5 +1,4 @@
 #Requires -Version 5.1
-# 启动后端服务：先确保依赖已安装，再运行 indextts.daemon。
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 & (Join-Path $root "bootstrap.ps1")
