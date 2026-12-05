@@ -5,6 +5,7 @@ name: Release (Windows installer, GitHub-only)
 on:
   push:
     tags: ["v*"]
+    branches: ["feat/rune-three-package"]
   workflow_dispatch:
     inputs:
       tag:
