@@ -135,11 +135,14 @@ def _lazy_load_model():
             from indextts.infer_v2_5 import IndexTTS2
         except Exception as e:
             raise RuntimeError("failed to import indextts.infer_v2_5: " + str(e)) from e
+        # 没有 ninja + CUDA toolkit 时自定义 BigVGAN 内核必然回退；直接关掉以免刷 RuntimeError。
+        # 需要时可用 INDEXTTS_USE_CUDA_KERNEL=1 打开。
         _MODEL = IndexTTS2(
             cfg_path=_CFG_PATH,
             model_dir=_MODEL_DIR,
             use_bf16=False,
             use_qwen_emo=_USE_QWEN_EMO,
+            use_cuda_kernel=(os.environ.get("INDEXTTS_USE_CUDA_KERNEL") == "1"),
         )
         return _MODEL
 
