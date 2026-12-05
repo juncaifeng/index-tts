@@ -1,5 +1,7 @@
 #Requires -Version 5.1
 $ErrorActionPreference = "Stop"
+# Line-buffered so the desktop log viewer sees model/inference output live.
+$env:PYTHONUNBUFFERED = "1"
 $root = $PSScriptRoot
 & (Join-Path $root "bootstrap.ps1")
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

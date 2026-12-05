@@ -255,6 +255,13 @@ def build_server(host, port):
 
 
 def main(argv=None) -> int:
+    # When stdout/stderr are redirected to the log file, keep lines flushed immediately.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(line_buffering=True)
+        except Exception:
+            pass
+
     global _MODEL_DIR, _CFG_PATH, _MODEL_VERSION, _USE_QWEN_EMO, _AUTO_DOWNLOAD
     parser = argparse.ArgumentParser(prog="indextts-daemon", description="IndexTTS local daemon")
     parser.add_argument("--host", default=DEFAULT_HOST)
